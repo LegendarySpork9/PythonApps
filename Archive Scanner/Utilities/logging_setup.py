@@ -1,8 +1,10 @@
+# Load libraries
 import logging
 import os
 from logging.handlers import RotatingFileHandler
 
 
+# Sets up logging with file and console handlers
 def setup_logging(log_dir: str):
     logger = logging.getLogger("archive_scanner")
     logger.setLevel(logging.DEBUG)
@@ -24,7 +26,7 @@ def setup_logging(log_dir: str):
     logger.addHandler(file_handler)
 
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
+    console_handler.setLevel(logging.DEBUG)
     console_handler.setFormatter(formatter)
     logger.addHandler(console_handler)
 
