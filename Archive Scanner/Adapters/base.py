@@ -1,6 +1,13 @@
+# Load libraries
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from Utilities.flaresolverr import FlareSolverrClient
 
 
 @dataclass
@@ -20,22 +27,38 @@ class WorkResult:
 
 
 class SiteAdapter(ABC):
+    site_unavailable: bool = False
+    _flaresolverr: FlareSolverrClient | None = None
+    _request_delay: int = 6
+
+    # Sets the FlareSolverr client for Cloudflare bypass
+    def set_flaresolverr(self, client: FlareSolverrClient) -> None:
+        self._flaresolverr = client
+
+    # Sets the delay between requests in seconds
+    def set_request_delay(self, delay: int) -> None:
+        self._request_delay = delay
+
+    # Authenticates with the site
     @abstractmethod
-    async def authenticate(self, config: dict) -> bool:
-        """Authenticate with the site using provided credentials."""
+    def authenticate(self, config: dict) -> bool:
         ...
 
+    # Searches for works matching a tag
     @abstractmethod
-    async def search(self, tag: str, max_pages: int) -> list[WorkResult]:
-        """Search for works matching a relationship/character tag."""
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None) -> list[WorkResult]:
         ...
 
+    # Checks whether a tag is valid on this site
     @abstractmethod
-    async def validate_tag(self, tag: str) -> bool:
-        """Check whether a tag exists and is valid on this site."""
+    def validate_tag(self, tag: str) -> bool:
         ...
 
+    # Gets the expected tag format for this site
     @abstractmethod
     def get_tag_format_help(self) -> str:
-        """Return a human-readable string describing the expected tag format."""
         ...
+
+    # Releases any resources held by the adapter
+    def close(self) -> None:
+        pass

@@ -1,8 +1,9 @@
+# Load libraries
 import json
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger("archive_scanner.config")
 
@@ -49,15 +50,22 @@ class SearchConfig:
 
 
 @dataclass
+class FlareSolverrConfig:
+    url: str = ""
+
+
+@dataclass
 class AppConfig:
     ao3: AO3Config
-    smtp: SmtpConfig
-    email: EmailConfig
     relationships: list[Relationship]
+    smtp: SmtpConfig | None = None
+    email: EmailConfig | None = None
     storage: StorageConfig = field(default_factory=StorageConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
+    flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
 
 
+# Loads and validates the configuration file
 def load_config(config_path: str) -> AppConfig | None:
     if not os.path.exists(config_path):
         logger.error("config.json not found at %s", config_path)
@@ -66,11 +74,12 @@ def load_config(config_path: str) -> AppConfig | None:
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             raw = json.load(f)
+
     except json.JSONDecodeError as e:
         logger.error("config.json contains invalid JSON: %s", e)
         return None
 
-    required_sections = ["ao3", "smtp", "email", "relationships"]
+    required_sections = ["ao3", "relationships"]
     missing = [s for s in required_sections if s not in raw]
 
     if missing:
@@ -79,35 +88,34 @@ def load_config(config_path: str) -> AppConfig | None:
         return None
 
     ao3 = _parse_ao3(raw["ao3"])
+
     if ao3 is None:
         return None
 
-    smtp = _parse_smtp(raw["smtp"])
-    if smtp is None:
-        return None
-
-    email_config = _parse_email(raw["email"])
-    if email_config is None:
-        return None
-
     relationships = _parse_relationships(raw["relationships"])
+
     if not relationships:
         logger.error("No valid relationships found in config")
         return None
 
+    smtp = _parse_smtp(raw["smtp"]) if "smtp" in raw else None
+    email_config = _parse_email(raw["email"]) if "email" in raw else None
     storage = _parse_storage(raw.get("storage", {}))
     search = _parse_search(raw.get("search", {}))
+    flaresolverr = _parse_flaresolverr(raw.get("flaresolverr", {}))
 
     return AppConfig(
         ao3=ao3,
+        relationships=relationships,
         smtp=smtp,
         email=email_config,
-        relationships=relationships,
         storage=storage,
         search=search,
+        flaresolverr=flaresolverr,
     )
 
 
+# Parses the AO3 config section
 def _parse_ao3(data: dict) -> AO3Config | None:
     for field_name in ("username", "password"):
         if field_name not in data or not data[field_name]:
@@ -117,6 +125,7 @@ def _parse_ao3(data: dict) -> AO3Config | None:
     return AO3Config(username=data["username"], password=data["password"])
 
 
+# Parses the SMTP config section
 def _parse_smtp(data: dict) -> SmtpConfig | None:
     for field_name in ("host", "port", "username", "password"):
         if field_name not in data:
@@ -136,6 +145,7 @@ def _parse_smtp(data: dict) -> SmtpConfig | None:
     )
 
 
+# Parses the email config section
 def _parse_email(data: dict) -> EmailConfig | None:
     for field_name in ("from_address", "to_address"):
         if field_name not in data or not data[field_name]:
@@ -149,6 +159,7 @@ def _parse_email(data: dict) -> EmailConfig | None:
     )
 
 
+# Parses the relationships config section
 def _parse_relationships(data: list) -> list[Relationship]:
     if not isinstance(data, list) or not data:
         logger.error("relationships must be a non-empty list")
@@ -179,7 +190,14 @@ def _parse_relationships(data: list) -> list[Relationship]:
             continue
 
         try:
-            track_from = datetime.fromisoformat(track_from_raw)
+            parsed = datetime.fromisoformat(track_from_raw)
+
+            if parsed.tzinfo is not None:
+                track_from = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+                
+            else:
+                track_from = parsed
+            
         except (ValueError, TypeError) as e:
             logger.error(
                 "Relationship '%s:%s' has invalid track_from '%s': %s",
@@ -192,6 +210,7 @@ def _parse_relationships(data: list) -> list[Relationship]:
     return valid
 
 
+# Parses the storage config section
 def _parse_storage(data: dict) -> StorageConfig:
     mode = data.get("mode", "json")
 
@@ -212,6 +231,7 @@ def _parse_storage(data: dict) -> StorageConfig:
     return StorageConfig(mode=mode, sqlite_path=sqlite_path)
 
 
+# Parses the search config section
 def _parse_search(data: dict) -> SearchConfig:
     max_pages = data.get("max_pages", 2)
     delay = data.get("delay_between_requests_seconds", 3)
@@ -228,3 +248,14 @@ def _parse_search(data: dict) -> SearchConfig:
         delay = 3
 
     return SearchConfig(max_pages=max_pages, delay_between_requests_seconds=delay)
+
+
+# Parses the FlareSolverr config section
+def _parse_flaresolverr(data: dict) -> FlareSolverrConfig:
+    url = data.get("url", "")
+
+    if url and not url.startswith("http"):
+        logger.warning("flaresolverr.url must start with http, ignoring: '%s'", url)
+        url = ""
+
+    return FlareSolverrConfig(url=url)

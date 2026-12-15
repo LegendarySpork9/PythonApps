@@ -28,6 +28,9 @@
   },
   "search": {
     "max_pages": 2,
-    "delay_between_requests_seconds": 3
+    "delay_between_requests_seconds": 6
+  },
+  "flaresolverr": {
+    "url": ""
   }
 }

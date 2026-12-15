@@ -1,16 +1,23 @@
+# Load libraries
 import logging
 import os
 import sys
+import time
+from datetime import datetime
 
 from Utilities.logging_setup import setup_logging
-from Utilities.config import load_config
-from State import get_state_backend
+from Utilities.config import load_config, AppConfig
+from Utilities.flaresolverr import FlareSolverrClient
+from State import get_state_backend, StateBackend
+from Adapters import get_adapter
+from Adapters.base import SiteAdapter, WorkResult
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 logger = logging.getLogger("archive_scanner.main")
 
 
+# Runs the archive scanner
 def main():
     setup_logging(SCRIPT_DIR)
     logger.info("Archive Scanner starting")
@@ -28,10 +35,211 @@ def main():
     state = get_state_backend(config, SCRIPT_DIR)
     logger.info("State backend initialised: %s", type(state).__name__)
 
-    # TODO: Phase 2 — Adapter initialisation and polling loop
-    # TODO: Phase 3 — Email digest
+    flaresolverr = _init_flaresolverr(config)
+    adapters = _init_adapters(config, flaresolverr)
+
+    if not adapters:
+        logger.error("No adapters available, exiting")
+        sys.exit(1)
+
+    new_works_by_tag, scanned_keys = _poll_relationships(config, state, adapters)
+    total_new = sum(len(works) for works in new_works_by_tag.values())
+
+    if total_new > 0:
+        # TODO: Phase 3 — Build and send email digest here.
+        # State should only be updated after a successful email send.
+        _update_state(state, new_works_by_tag, scanned_keys)
+        logger.info(
+            "Found %d new work(s) across %d tag(s)", total_new, len(new_works_by_tag)
+        )
+
+    else:
+        _update_state(state, {}, scanned_keys)
+        logger.info("No new works found")
+
+    _close_adapters(adapters)
+
+    if flaresolverr is not None:
+        flaresolverr.close()
 
     logger.info("Archive Scanner finished")
+
+
+# Initialises the FlareSolverr client if configured
+def _init_flaresolverr(config: AppConfig) -> FlareSolverrClient | None:
+    if not config.flaresolverr.url:
+        return None
+
+    client = FlareSolverrClient(config.flaresolverr.url)
+
+    if client.is_available():
+        logger.info("FlareSolverr available at %s", config.flaresolverr.url)
+        return client
+
+    logger.warning(
+        "FlareSolverr configured at %s but not reachable - continuing without it",
+        config.flaresolverr.url,
+    )
+    client.close()
+    return None
+
+
+# Initialises and authenticates site adapters
+def _init_adapters(
+    config: AppConfig, flaresolverr: FlareSolverrClient | None
+) -> dict[str, SiteAdapter]:
+    sites_needed = set(rel.site.lower() for rel in config.relationships)
+    adapters: dict[str, SiteAdapter] = {}
+
+    for site in sites_needed:
+        adapter = get_adapter(site)
+
+        if adapter is None:
+            logger.warning("No adapter available for site '%s', skipping", site)
+            continue
+
+        if flaresolverr is not None:
+            adapter.set_flaresolverr(flaresolverr)
+
+        adapter.set_request_delay(config.search.delay_between_requests_seconds)
+
+        if site == "ao3":
+            creds = {"username": config.ao3.username, "password": config.ao3.password}
+
+        else:
+            logger.warning("No credentials configured for site '%s'", site)
+            continue
+
+        try:
+            if adapter.authenticate(creds):
+                adapters[site] = adapter
+                logger.info("Authenticated with %s", site)
+
+            elif adapter.site_unavailable:
+                pass
+
+            else:
+                logger.error(
+                    "Authentication failed for %s, skipping all %s relationships",
+                    site, site,
+                )
+
+        except Exception as e:
+            logger.error("Unexpected error authenticating with %s: %s", site, e)
+
+    return adapters
+
+
+# Polls each relationship for new works
+def _poll_relationships(
+    config: AppConfig,
+    state: StateBackend,
+    adapters: dict[str, SiteAdapter],
+) -> dict[str, list[WorkResult]]:
+    new_works_by_tag: dict[str, list[WorkResult]] = {}
+    scanned_keys: list[str] = []
+    first_search = True
+
+    for rel in config.relationships:
+        site = rel.site.lower()
+        adapter = adapters.get(site)
+
+        if adapter is None:
+            logger.debug("Skipping '%s:%s' — no adapter", site, rel.tag)
+            continue
+
+        if adapter.site_unavailable:
+            logger.debug("Skipping '%s:%s' - site unavailable", site, rel.tag)
+            continue
+
+        if hasattr(adapter, "is_rate_limited") and adapter.is_rate_limited:
+            logger.warning("Skipping '%s:%s' - adapter is rate-limited", site, rel.tag)
+            continue
+
+        if not first_search:
+            time.sleep(config.search.delay_between_requests_seconds)
+
+        first_search = False
+        state_key = f"{site}:{rel.tag}"
+        seen_ids = set(state.load(state_key))
+
+        last_scan = state.get_last_scan(state_key)
+        cutoff = max(rel.track_from, last_scan) if last_scan else rel.track_from
+
+        logger.info("Searching %s for '%s'", site, rel.tag)
+
+        results = adapter.search(
+            rel.tag,
+            config.search.max_pages,
+            config.search.delay_between_requests_seconds,
+            cutoff,
+        )
+
+        if not results:
+            logger.info("No results for '%s'", rel.tag)
+            scanned_keys.append(state_key)
+            continue
+
+        unseen = [w for w in results if w.work_id not in seen_ids]
+
+        if not unseen:
+            logger.info(
+                "All %d result(s) for '%s' already seen", len(results), rel.tag
+            )
+            scanned_keys.append(state_key)
+            continue
+
+        new_works = []
+        silent_mark = []
+
+        for work in unseen:
+            if work.date_published >= cutoff:
+                new_works.append(work)
+
+            else:
+                silent_mark.append(work.work_id)
+
+        if silent_mark:
+            state.add_works(state_key, silent_mark)
+            logger.info(
+                "Silently marked %d old work(s) as seen for '%s'",
+                len(silent_mark), rel.tag,
+            )
+
+        if new_works:
+            new_works_by_tag[state_key] = new_works
+            logger.info("Found %d new work(s) for '%s'", len(new_works), rel.tag)
+
+        scanned_keys.append(state_key)
+
+    return new_works_by_tag, scanned_keys
+
+
+# Saves new work IDs and updates last scan timestamps
+def _update_state(
+    state: StateBackend,
+    new_works_by_tag: dict[str, list[WorkResult]],
+    scanned_keys: list[str],
+) -> None:
+    now = datetime.utcnow()
+
+    for state_key, works in new_works_by_tag.items():
+        new_ids = [w.work_id for w in works]
+        state.add_works(state_key, new_ids)
+        logger.debug("Saved %d new ID(s) for '%s'", len(new_ids), state_key)
+
+    for state_key in scanned_keys:
+        state.set_last_scan(state_key, now)
+
+
+# Closes all adapter connections
+def _close_adapters(adapters: dict[str, SiteAdapter]) -> None:
+    for site, adapter in adapters.items():
+        try:
+            adapter.close()
+            
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
