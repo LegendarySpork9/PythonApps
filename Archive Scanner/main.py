@@ -121,6 +121,16 @@ def _init_adapters(
         if site == "ao3":
             creds = {"username": config.ao3.username, "password": config.ao3.password}
 
+        elif site == "fimfiction":
+            creds = {
+                "client_id": config.fimfiction.client_id,
+                "client_secret": config.fimfiction.client_secret,
+                "bearer_token": config.fimfiction.bearer_token,
+            }
+
+        elif site in ("spacebattles", "sufficientvelocity"):
+            creds = {}
+
         else:
             logger.warning("No credentials configured for site '%s'", site)
             continue

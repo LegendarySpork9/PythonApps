@@ -56,6 +56,13 @@ class FlareSolverrConfig:
 
 
 @dataclass
+class FimfictionConfig:
+    client_id: str = ""
+    client_secret: str = ""
+    bearer_token: str = ""
+
+
+@dataclass
 class AppConfig:
     ao3: AO3Config
     relationships: list[Relationship]
@@ -64,6 +71,7 @@ class AppConfig:
     storage: StorageConfig = field(default_factory=StorageConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
+    fimfiction: FimfictionConfig = field(default_factory=FimfictionConfig)
 
 
 # Loads and validates the configuration file
@@ -112,6 +120,7 @@ def load_config(config_path: str) -> AppConfig | None:
     storage = _parse_storage(raw.get("storage", {}))
     search = _parse_search(raw.get("search", {}))
     flaresolverr = _parse_flaresolverr(raw.get("flaresolverr", {}))
+    fimfiction = _parse_fimfiction(raw.get("fimfiction", {}))
 
     return AppConfig(
         ao3=ao3,
@@ -121,6 +130,7 @@ def load_config(config_path: str) -> AppConfig | None:
         storage=storage,
         search=search,
         flaresolverr=flaresolverr,
+        fimfiction=fimfiction,
     )
 
 
@@ -278,3 +288,12 @@ def _parse_flaresolverr(data: dict) -> FlareSolverrConfig:
         url = ""
 
     return FlareSolverrConfig(url=url)
+
+
+# Parses the Fimfiction config section
+def _parse_fimfiction(data: dict) -> FimfictionConfig:
+    return FimfictionConfig(
+        client_id=data.get("client_id", ""),
+        client_secret=data.get("client_secret", ""),
+        bearer_token=data.get("bearer_token", ""),
+    )

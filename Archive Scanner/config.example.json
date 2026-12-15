@@ -3,6 +3,11 @@
     "username": "your_ao3_username",
     "password": "your_ao3_password"
   },
+  "fimfiction": {
+    "client_id": "your_fimfiction_client_id",
+    "client_secret": "your_fimfiction_client_secret",
+    "bearer_token": ""
+  },
   "smtp": {
     "host": "smtp.example.com",
     "port": 587,
@@ -20,6 +25,21 @@
       "site": "ao3",
       "tag": "Character A/Character B",
       "track_from": "2026-11-18T10:30:00Z"
+    },
+    {
+      "site": "fimfiction",
+      "tag": "fluttershy",
+      "track_from": "2026-11-01T00:00:00Z"
+    },
+    {
+      "site": "spacebattles",
+      "tag": "worm.115",
+      "track_from": "2026-11-01T00:00:00Z"
+    },
+    {
+      "site": "sufficientvelocity",
+      "tag": "worm.94",
+      "track_from": "2026-11-01T00:00:00Z"
     }
   ],
   "storage": {
