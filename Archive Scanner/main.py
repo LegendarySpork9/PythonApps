@@ -3,11 +3,13 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 from Utilities.logging_setup import setup_logging
 from Utilities.config import load_config, AppConfig
 from Utilities.flaresolverr import FlareSolverrClient
+from Utilities.email_builder import build_digest_email
+from Utilities.email_sender import send_email
 from State import get_state_backend, StateBackend
 from Adapters import get_adapter
 from Adapters.base import SiteAdapter, WorkResult
@@ -46,12 +48,25 @@ def main():
     total_new = sum(len(works) for works in new_works_by_tag.values())
 
     if total_new > 0:
-        # TODO: Phase 3 — Build and send email digest here.
-        # State should only be updated after a successful email send.
-        _update_state(state, new_works_by_tag, scanned_keys)
         logger.info(
             "Found %d new work(s) across %d tag(s)", total_new, len(new_works_by_tag)
         )
+
+        subject, html_body = build_digest_email(
+            new_works_by_tag, config.email.subject_prefix
+        )
+
+        if send_email(config.smtp, config.email, subject, html_body):
+            _update_state(state, new_works_by_tag, scanned_keys)
+
+        else:
+            logger.error("Email send failed — state not updated, works will be retried next run")
+            _close_adapters(adapters)
+
+            if flaresolverr is not None:
+                flaresolverr.close()
+
+            sys.exit(1)
 
     else:
         _update_state(state, {}, scanned_keys)
@@ -173,6 +188,7 @@ def _poll_relationships(
             config.search.max_pages,
             config.search.delay_between_requests_seconds,
             cutoff,
+            config.search.language,
         )
 
         if not results:
@@ -221,7 +237,7 @@ def _update_state(
     new_works_by_tag: dict[str, list[WorkResult]],
     scanned_keys: list[str],
 ) -> None:
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
 
     for state_key, works in new_works_by_tag.items():
         new_ids = [w.work_id for w in works]

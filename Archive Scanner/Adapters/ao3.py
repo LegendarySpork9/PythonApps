@@ -39,7 +39,7 @@ class AO3Adapter(SiteAdapter):
         return self._auth_direct(config)
 
     # Searches AO3 for works matching a tag
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None) -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
         if self._rate_limited or self.site_unavailable:
             return []
 
@@ -50,7 +50,7 @@ class AO3Adapter(SiteAdapter):
             if page_num > 1:
                 time.sleep(delay)
 
-            page_data = self._fetch_page(tag, page_num, date_from)
+            page_data = self._fetch_page(tag, page_num, date_from, language)
 
             if page_data is None:
                 break
@@ -209,19 +209,21 @@ class AO3Adapter(SiteAdapter):
         self._client = None
         return False
 
-    # Posts the login form with exponential backoff on 429
+    # Posts the login form with exponential backoff on 429 and timeouts
     def _post_login(
         self, config: dict, token: str, cookie_header: str, user_agent: str,
     ) -> httpx2.Response | None:
         backoff = 6
         max_backoff = 300
         max_total_wait = 600
+        max_consecutive_timeouts = 3
 
         total_waited = 0
+        consecutive_timeouts = 0
 
-        try:
-            with httpx2.Client(follow_redirects=True, timeout=30) as http:
-                while total_waited < max_total_wait:
+        with httpx2.Client(follow_redirects=True, timeout=30) as http:
+            while total_waited < max_total_wait:
+                try:
                     login_resp = http.post(
                         f"{AO3_BASE}/users/login",
                         data={
@@ -239,23 +241,44 @@ class AO3Adapter(SiteAdapter):
                         },
                     )
 
-                    if login_resp.status_code != 429:
-                        return login_resp
+                except httpx2.TimeoutException as e:
+                    consecutive_timeouts += 1
+
+                    if consecutive_timeouts >= max_consecutive_timeouts:
+                        self._mark_unavailable(
+                            "AO3 login timed out %d times consecutively - %s",
+                            consecutive_timeouts, e,
+                        )
+                        return None
 
                     logger.warning(
-                        "AO3 login rate limited (429). Retrying in %ds", backoff
+                        "AO3 login request timed out (%d/%d). Retrying in %ds",
+                        consecutive_timeouts, max_consecutive_timeouts, backoff,
                     )
                     time.sleep(backoff)
                     total_waited += backoff
                     backoff = min(backoff * 2, max_backoff)
+                    continue
 
-                logger.error(
-                    "AO3 login still rate limited after %ds of backoff", total_waited
+                except httpx2.HTTPError as e:
+                    self._mark_unavailable("AO3 login request failed - %s", e)
+                    return None
+
+                consecutive_timeouts = 0
+
+                if login_resp.status_code != 429:
+                    return login_resp
+
+                logger.warning(
+                    "AO3 login rate limited (429). Retrying in %ds", backoff
                 )
-                return None
+                time.sleep(backoff)
+                total_waited += backoff
+                backoff = min(backoff * 2, max_backoff)
 
-        except httpx2.HTTPError as e:
-            self._mark_unavailable("AO3 login request failed - %s", e)
+            logger.error(
+                "AO3 login still failing after %ds of backoff", total_waited
+            )
             return None
 
     # Extracts the CSRF token from an AO3 HTML page
@@ -271,19 +294,22 @@ class AO3Adapter(SiteAdapter):
     # --- Page fetching ---
 
     # Fetches a page of tag results using the appropriate method
-    def _fetch_page(self, tag: str, page_num: int, date_from: str | None = None) -> ao3.work.Work.Page.Data | None:
+    def _fetch_page(self, tag: str, page_num: int, date_from: str | None = None, language: str | None = None) -> ao3.work.Work.Page.Data | None:
         if self._flaresolverr is not None:
-            return self._fetch_page_via_flaresolverr(tag, page_num, date_from)
+            return self._fetch_page_via_flaresolverr(tag, page_num, date_from, language)
 
-        return self._fetch_page_direct(tag, page_num, date_from)
+        return self._fetch_page_direct(tag, page_num, date_from, language)
 
     # Fetches a page of tag results through FlareSolverr
-    def _fetch_page_via_flaresolverr(self, tag: str, page_num: int, date_from: str | None = None) -> ao3.work.Work.Page.Data | None:
+    def _fetch_page_via_flaresolverr(self, tag: str, page_num: int, date_from: str | None = None, language: str | None = None) -> ao3.work.Work.Page.Data | None:
         tag_path = ao3.tag.Tag.path(tag)
         url = f"{AO3_BASE}{tag_path}?page={page_num}&view_adult=true"
 
         if date_from:
             url += f"&work_search%5Bdate_from%5D={date_from}"
+
+        if language:
+            url += f"&work_search%5Blanguage_id%5D={language}"
 
         result = self._flaresolverr.fetch(url)
 
@@ -305,7 +331,7 @@ class AO3Adapter(SiteAdapter):
             return None
 
     # Fetches a page of tag results directly via ao3-py
-    def _fetch_page_direct(self, tag: str, page_num: int, date_from: str | None = None) -> ao3.work.Work.Page.Data | None:
+    def _fetch_page_direct(self, tag: str, page_num: int, date_from: str | None = None, language: str | None = None) -> ao3.work.Work.Page.Data | None:
         if self._client is None:
             logger.error("Cannot search - AO3 client not authenticated")
             return None
@@ -322,6 +348,9 @@ class AO3Adapter(SiteAdapter):
 
                 if date_from:
                     params["work_search[date_from]"] = date_from
+
+                if language:
+                    params["work_search[language_id]"] = language
 
                 response = self._client.get(tag_obj.link, params=params)
                 page_data = ao3.work.Work.parse_index(response.content, page_num)

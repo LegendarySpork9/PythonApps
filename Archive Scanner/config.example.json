@@ -28,7 +28,8 @@
   },
   "search": {
     "max_pages": 2,
-    "delay_between_requests_seconds": 6
+    "delay_between_requests_seconds": 6,
+    "language": "en"
   },
   "flaresolverr": {
     "url": ""

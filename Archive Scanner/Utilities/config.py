@@ -47,6 +47,7 @@ class StorageConfig:
 class SearchConfig:
     max_pages: int = 2
     delay_between_requests_seconds: int = 3
+    language: str = ""
 
 
 @dataclass
@@ -58,8 +59,8 @@ class FlareSolverrConfig:
 class AppConfig:
     ao3: AO3Config
     relationships: list[Relationship]
-    smtp: SmtpConfig | None = None
-    email: EmailConfig | None = None
+    smtp: SmtpConfig
+    email: EmailConfig
     storage: StorageConfig = field(default_factory=StorageConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
@@ -79,7 +80,7 @@ def load_config(config_path: str) -> AppConfig | None:
         logger.error("config.json contains invalid JSON: %s", e)
         return None
 
-    required_sections = ["ao3", "relationships"]
+    required_sections = ["ao3", "relationships", "smtp", "email"]
     missing = [s for s in required_sections if s not in raw]
 
     if missing:
@@ -98,8 +99,16 @@ def load_config(config_path: str) -> AppConfig | None:
         logger.error("No valid relationships found in config")
         return None
 
-    smtp = _parse_smtp(raw["smtp"]) if "smtp" in raw else None
-    email_config = _parse_email(raw["email"]) if "email" in raw else None
+    smtp = _parse_smtp(raw["smtp"])
+
+    if smtp is None:
+        return None
+
+    email_config = _parse_email(raw["email"])
+
+    if email_config is None:
+        return None
+
     storage = _parse_storage(raw.get("storage", {}))
     search = _parse_search(raw.get("search", {}))
     flaresolverr = _parse_flaresolverr(raw.get("flaresolverr", {}))
@@ -247,7 +256,17 @@ def _parse_search(data: dict) -> SearchConfig:
         )
         delay = 3
 
-    return SearchConfig(max_pages=max_pages, delay_between_requests_seconds=delay)
+    language = data.get("language", "")
+
+    if not isinstance(language, str):
+        logger.warning("search.language must be a string, ignoring")
+        language = ""
+
+    return SearchConfig(
+        max_pages=max_pages,
+        delay_between_requests_seconds=delay,
+        language=language,
+    )
 
 
 # Parses the FlareSolverr config section

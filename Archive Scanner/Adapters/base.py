@@ -46,7 +46,7 @@ class SiteAdapter(ABC):
 
     # Searches for works matching a tag
     @abstractmethod
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None) -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
         ...
 
     # Checks whether a tag is valid on this site
