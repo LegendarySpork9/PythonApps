@@ -400,7 +400,7 @@ class AO3Adapter(SiteAdapter):
 
             except httpx2.HTTPError as e:
                 self._mark_unavailable(
-                    "AO3 is unreachable during search for '%s' - %%s" % tag, e
+                    "AO3 is unreachable during search for '%s' - %s", tag, e
                 )
                 return None
 

@@ -268,7 +268,7 @@ class XenForoAdapter(SiteAdapter):
         if pub_date:
             try:
                 dt = parsedate_to_datetime(pub_date)
-                return dt.astimezone(timezone.utc).replace(tzinfo=None)
+                return dt.astimezone(timezone.utc)
 
             except (ValueError, TypeError):
                 pass

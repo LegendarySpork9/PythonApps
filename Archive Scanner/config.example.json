@@ -74,7 +74,7 @@
     "tenant_id": "",
     "client_id": "",
     "client_secret": "",
-    "sender_address": "toby.hunter@hunter-industries.co.uk"
+    "sender_address": "your_email@example.com"
   },
   "vault": {
     "address": "",
