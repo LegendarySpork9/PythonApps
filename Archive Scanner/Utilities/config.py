@@ -72,6 +72,13 @@ class GraphApiConfig:
 
 
 @dataclass
+class VaultConfig:
+    address: str = ""
+    role_id: str = ""
+    ca_cert: str = ""
+
+
+@dataclass
 class AppConfig:
     ao3: AO3Config
     relationships: list[Relationship]
@@ -82,6 +89,7 @@ class AppConfig:
     flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
     fimfiction: FimfictionConfig = field(default_factory=FimfictionConfig)
     graph_api: GraphApiConfig = field(default_factory=GraphApiConfig)
+    vault: VaultConfig = field(default_factory=VaultConfig)
 
 
 # Loads and validates the configuration file
@@ -132,6 +140,7 @@ def load_config(config_path: str) -> AppConfig | None:
     flaresolverr = _parse_flaresolverr(raw.get("flaresolverr", {}))
     fimfiction = _parse_fimfiction(raw.get("fimfiction", {}))
     graph_api = _parse_graph_api(raw.get("graph_api", {}))
+    vault = _parse_vault(raw.get("vault", {}))
 
     return AppConfig(
         ao3=ao3,
@@ -143,6 +152,7 @@ def load_config(config_path: str) -> AppConfig | None:
         flaresolverr=flaresolverr,
         fimfiction=fimfiction,
         graph_api=graph_api,
+        vault=vault,
     )
 
 
@@ -311,6 +321,24 @@ def _parse_fimfiction(data: dict) -> FimfictionConfig:
         client_secret=data.get("client_secret", ""),
         bearer_token=data.get("bearer_token", ""),
     )
+
+
+# Parses the Vault config section
+def _parse_vault(data: dict) -> VaultConfig:
+    address = data.get("address", "")
+    role_id = data.get("role_id", "")
+
+    if address and not address.startswith("http"):
+        logger.warning("vault.address must start with http, ignoring: '%s'", address)
+        address = ""
+
+    if address and not role_id:
+        logger.warning("vault.address is set but vault.role_id is empty, Vault will not be used")
+        address = ""
+
+    ca_cert = data.get("ca_cert", "")
+
+    return VaultConfig(address=address, role_id=role_id, ca_cert=ca_cert)
 
 
 # Parses the Graph API config section

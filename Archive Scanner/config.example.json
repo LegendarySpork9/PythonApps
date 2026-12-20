@@ -75,5 +75,10 @@
     "client_id": "",
     "client_secret": "",
     "sender_address": "toby.hunter@hunter-industries.co.uk"
+  },
+  "vault": {
+    "address": "",
+    "role_id": "",
+    "ca_cert": ""
   }
 }

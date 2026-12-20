@@ -34,6 +34,16 @@ Discord bot for forum channel management with tag validation and GitHub issue cr
 | **Language** | Python |
 | **Status** | Active development |
 
+### Archive Scanner
+
+Monitors fanfiction archive sites for new works by tag and sends digest email notifications.
+
+| | |
+|---|---|
+| **Type** | Console App |
+| **Language** | Python |
+| **Status** | Active development |
+
 ## Documentation
 
 Setup, configuration, and usage documentation is available on the [LegendarySpork9 Wiki](https://wiki.legendaryspork9.co.uk).

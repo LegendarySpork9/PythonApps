@@ -4,3 +4,5 @@ httpx2
 beautifulsoup4
 msal
 curl_cffi
+hvac
+keyring

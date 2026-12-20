@@ -30,6 +30,8 @@ def main():
         logger.error("Failed to load configuration, exiting")
         sys.exit(1)
 
+    _apply_vault_secrets(config)
+
     logger.info("Configuration loaded successfully")
     logger.info("Storage mode: %s", config.storage.mode)
     logger.info("Relationships configured: %d", len(config.relationships))
@@ -78,6 +80,69 @@ def main():
         flaresolverr.close()
 
     logger.info("Archive Scanner finished")
+
+
+# Loads secrets from Vault and overrides config values
+def _apply_vault_secrets(config: AppConfig) -> None:
+    vault = config.vault
+
+    if not vault.address:
+        return
+
+    from Utilities.vault_client import get_secrets
+
+    logger.info("Vault configured at %s, loading secrets", vault.address)
+
+    ao3_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/ao3", vault.ca_cert)
+
+    if ao3_secrets:
+        config.ao3.username = ao3_secrets.get("username", config.ao3.username)
+        config.ao3.password = ao3_secrets.get("password", config.ao3.password)
+        logger.info("AO3 credentials loaded from Vault")
+
+    else:
+        logger.warning("AO3 secrets not available from Vault, using config file values")
+
+    smtp_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/smtp", vault.ca_cert)
+
+    if smtp_secrets:
+        config.smtp.host = smtp_secrets.get("host", config.smtp.host)
+        config.smtp.username = smtp_secrets.get("username", config.smtp.username)
+        config.smtp.password = smtp_secrets.get("password", config.smtp.password)
+
+        if "port" in smtp_secrets:
+            try:
+                config.smtp.port = int(smtp_secrets["port"])
+                
+            except (ValueError, TypeError):
+                pass
+
+        logger.info("SMTP credentials loaded from Vault")
+
+    else:
+        logger.warning("SMTP secrets not available from Vault, using config file values")
+
+    fim_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/fimfiction", vault.ca_cert)
+
+    if fim_secrets:
+        config.fimfiction.client_id = fim_secrets.get("client_id", config.fimfiction.client_id)
+        config.fimfiction.client_secret = fim_secrets.get("client_secret", config.fimfiction.client_secret)
+        config.fimfiction.bearer_token = fim_secrets.get("bearer_token", config.fimfiction.bearer_token)
+        logger.info("Fimfiction credentials loaded from Vault")
+
+    else:
+        logger.warning("Fimfiction secrets not available from Vault, using config file values")
+
+    graph_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/graph_api", vault.ca_cert)
+
+    if graph_secrets:
+        config.graph_api.tenant_id = graph_secrets.get("tenant_id", config.graph_api.tenant_id)
+        config.graph_api.client_id = graph_secrets.get("client_id", config.graph_api.client_id)
+        config.graph_api.client_secret = graph_secrets.get("client_secret", config.graph_api.client_secret)
+        logger.info("Graph API credentials loaded from Vault")
+
+    else:
+        logger.warning("Graph API secrets not available from Vault, using config file values")
 
 
 # Initialises the FlareSolverr client if configured
