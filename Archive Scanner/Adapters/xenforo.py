@@ -277,12 +277,12 @@ class XenForoAdapter(SiteAdapter):
 
         if parsed:
             try:
-                return datetime(*parsed[:6])
+                return datetime(*parsed[:6], tzinfo=timezone.utc)
 
             except (ValueError, TypeError):
                 pass
 
-        return datetime.min
+        return datetime.min.replace(tzinfo=timezone.utc)
 
     # Extracts a plain-text summary from a feed entry
     @staticmethod

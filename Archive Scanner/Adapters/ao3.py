@@ -2,12 +2,14 @@
 import logging
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import ao3
 import ao3.tag
 import ao3.work
 import httpx2
+from curl_cffi.requests import Session as CurlSession
+from curl_cffi.requests.errors import RequestsError
 
 from Adapters.base import SiteAdapter, WorkResult
 
@@ -137,30 +139,15 @@ class AO3Adapter(SiteAdapter):
 
         time.sleep(self._request_delay)
 
-        login_resp = self._post_login(config, token, cookie_header, result.user_agent)
+        auth_cookies = self._post_login(config, token, cookie_header, result.user_agent)
 
-        if login_resp is None:
+        if auth_cookies is None:
             return False
-
-        auth_cookies = []
-
-        for resp in login_resp.history + [login_resp]:
-            for cookie in resp.cookies.jar:
-                auth_cookies.append({
-                    "name": cookie.name,
-                    "value": cookie.value,
-                    "domain": cookie.domain or ".archiveofourown.org",
-                    "path": cookie.path or "/",
-                })
-
-        logger.debug("Login response status: %d, URL: %s", login_resp.status_code, login_resp.url)
-        logger.debug("Auth cookies collected: %s", [c["name"] for c in auth_cookies])
 
         has_user_creds = any(c["name"] == "user_credentials" for c in auth_cookies)
 
         if not has_user_creds:
             logger.error("AO3 login failed - no user_credentials cookie received")
-            logger.debug("Response redirects: %s", [r.url for r in login_resp.history])
             return False
 
         self._flaresolverr.fetch(f"{AO3_BASE}/", cookies=auth_cookies)
@@ -209,10 +196,10 @@ class AO3Adapter(SiteAdapter):
         self._client = None
         return False
 
-    # Posts the login form with exponential backoff on 429 and timeouts
+    # Posts the login form using curl_cffi (Chrome TLS fingerprint) with exponential backoff
     def _post_login(
         self, config: dict, token: str, cookie_header: str, user_agent: str,
-    ) -> httpx2.Response | None:
+    ) -> list[dict] | None:
         backoff = 6
         max_backoff = 300
         max_total_wait = 600
@@ -221,7 +208,12 @@ class AO3Adapter(SiteAdapter):
         total_waited = 0
         consecutive_timeouts = 0
 
-        with httpx2.Client(follow_redirects=True, timeout=30) as http:
+        with CurlSession(impersonate="chrome") as http:
+            for pair in cookie_header.split("; "):
+                if "=" in pair:
+                    name, value = pair.split("=", 1)
+                    http.cookies.set(name, value, domain=".archiveofourown.org")
+
             while total_waited < max_total_wait:
                 try:
                     login_resp = http.post(
@@ -234,40 +226,58 @@ class AO3Adapter(SiteAdapter):
                             "commit": "Log In",
                         },
                         headers={
-                            "Cookie": cookie_header,
                             "User-Agent": user_agent,
                             "Referer": f"{AO3_BASE}/users/login",
                             "Origin": AO3_BASE,
                         },
+                        allow_redirects=True,
+                        timeout=30,
                     )
 
-                except httpx2.TimeoutException as e:
-                    consecutive_timeouts += 1
+                except RequestsError as e:
+                    if e.code == 28:
+                        consecutive_timeouts += 1
 
-                    if consecutive_timeouts >= max_consecutive_timeouts:
-                        self._mark_unavailable(
-                            "AO3 login timed out %d times consecutively - %s",
-                            consecutive_timeouts, e,
+                        if consecutive_timeouts >= max_consecutive_timeouts:
+                            self._mark_unavailable(
+                                "AO3 login timed out %d times consecutively - %s",
+                                consecutive_timeouts, e,
+                            )
+                            return None
+
+                        logger.warning(
+                            "AO3 login request timed out (%d/%d). Retrying in %ds",
+                            consecutive_timeouts, max_consecutive_timeouts, backoff,
                         )
-                        return None
+                        time.sleep(backoff)
+                        total_waited += backoff
+                        backoff = min(backoff * 2, max_backoff)
+                        continue
 
-                    logger.warning(
-                        "AO3 login request timed out (%d/%d). Retrying in %ds",
-                        consecutive_timeouts, max_consecutive_timeouts, backoff,
-                    )
-                    time.sleep(backoff)
-                    total_waited += backoff
-                    backoff = min(backoff * 2, max_backoff)
-                    continue
-
-                except httpx2.HTTPError as e:
                     self._mark_unavailable("AO3 login request failed - %s", e)
                     return None
 
                 consecutive_timeouts = 0
 
+                if login_resp.status_code == 403:
+                    logger.error("AO3 login blocked (403 Forbidden)")
+                    return None
+
                 if login_resp.status_code != 429:
-                    return login_resp
+                    logger.debug("Login response status: %d, URL: %s", login_resp.status_code, login_resp.url)
+
+                    auth_cookies = []
+
+                    for cookie in http.cookies.jar:
+                        auth_cookies.append({
+                            "name": cookie.name,
+                            "value": cookie.value,
+                            "domain": cookie.domain or ".archiveofourown.org",
+                            "path": cookie.path or "/",
+                        })
+
+                    logger.debug("Auth cookies collected: %s", [c["name"] for c in auth_cookies])
+                    return auth_cookies
 
                 logger.warning(
                     "AO3 login rate limited (429). Retrying in %ds", backoff
@@ -469,10 +479,10 @@ class AO3Adapter(SiteAdapter):
     @staticmethod
     def _convert_work_data(data: ao3.work.Work.Data) -> WorkResult | None:
         date_published = (
-            datetime.combine(data.updated, datetime.min.time())
+            datetime.combine(data.updated, datetime.min.time(), tzinfo=timezone.utc)
             if data.updated is not None
 
-            else datetime.min
+            else datetime.min.replace(tzinfo=timezone.utc)
         )
 
         expected = data.expected_number_of_chapters

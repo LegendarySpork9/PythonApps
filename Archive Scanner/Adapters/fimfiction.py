@@ -307,10 +307,13 @@ class FimfictionAdapter(SiteAdapter):
             if date_published_raw:
                 date_published = datetime.fromisoformat(
                     date_published_raw.replace("Z", "+00:00")
-                ).replace(tzinfo=None)
+                )
+
+                if date_published.tzinfo is None:
+                    date_published = date_published.replace(tzinfo=timezone.utc)
 
             else:
-                date_published = datetime.min
+                date_published = datetime.min.replace(tzinfo=timezone.utc)
 
             num_chapters = attrs.get("num_chapters", 0)
             total_chapters = attrs.get("total_num_chapters")

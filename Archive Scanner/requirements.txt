@@ -1,4 +1,6 @@
 ao3.py
 feedparser
-curl_cffi
+httpx2
 beautifulsoup4
+msal
+curl_cffi

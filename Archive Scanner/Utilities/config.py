@@ -35,6 +35,7 @@ class Relationship:
     site: str
     tag: str
     track_from: datetime
+    display_name: str = ""
 
 
 @dataclass
@@ -63,6 +64,14 @@ class FimfictionConfig:
 
 
 @dataclass
+class GraphApiConfig:
+    tenant_id: str = ""
+    client_id: str = ""
+    client_secret: str = ""
+    sender_address: str = ""
+
+
+@dataclass
 class AppConfig:
     ao3: AO3Config
     relationships: list[Relationship]
@@ -72,6 +81,7 @@ class AppConfig:
     search: SearchConfig = field(default_factory=SearchConfig)
     flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
     fimfiction: FimfictionConfig = field(default_factory=FimfictionConfig)
+    graph_api: GraphApiConfig = field(default_factory=GraphApiConfig)
 
 
 # Loads and validates the configuration file
@@ -121,6 +131,7 @@ def load_config(config_path: str) -> AppConfig | None:
     search = _parse_search(raw.get("search", {}))
     flaresolverr = _parse_flaresolverr(raw.get("flaresolverr", {}))
     fimfiction = _parse_fimfiction(raw.get("fimfiction", {}))
+    graph_api = _parse_graph_api(raw.get("graph_api", {}))
 
     return AppConfig(
         ao3=ao3,
@@ -131,6 +142,7 @@ def load_config(config_path: str) -> AppConfig | None:
         search=search,
         flaresolverr=flaresolverr,
         fimfiction=fimfiction,
+        graph_api=graph_api,
     )
 
 
@@ -212,10 +224,10 @@ def _parse_relationships(data: list) -> list[Relationship]:
             parsed = datetime.fromisoformat(track_from_raw)
 
             if parsed.tzinfo is not None:
-                track_from = parsed.astimezone(timezone.utc).replace(tzinfo=None)
-                
+                track_from = parsed.astimezone(timezone.utc)
+
             else:
-                track_from = parsed
+                track_from = parsed.replace(tzinfo=timezone.utc)
             
         except (ValueError, TypeError) as e:
             logger.error(
@@ -224,7 +236,9 @@ def _parse_relationships(data: list) -> list[Relationship]:
             )
             continue
 
-        valid.append(Relationship(site=site, tag=tag, track_from=track_from))
+        display_name = rel.get("display_name", "")
+
+        valid.append(Relationship(site=site, tag=tag, track_from=track_from, display_name=display_name))
 
     return valid
 
@@ -296,4 +310,23 @@ def _parse_fimfiction(data: dict) -> FimfictionConfig:
         client_id=data.get("client_id", ""),
         client_secret=data.get("client_secret", ""),
         bearer_token=data.get("bearer_token", ""),
+    )
+
+
+# Parses the Graph API config section
+def _parse_graph_api(data: dict) -> GraphApiConfig:
+    tenant_id = data.get("tenant_id", "")
+    client_id = data.get("client_id", "")
+    client_secret = data.get("client_secret", "")
+
+    if tenant_id and client_id and client_secret:
+        logger.info("Graph API credentials configured")
+
+    sender_address = data.get("sender_address", "")
+
+    return GraphApiConfig(
+        tenant_id=tenant_id,
+        client_id=client_id,
+        client_secret=client_secret,
+        sender_address=sender_address,
     )
