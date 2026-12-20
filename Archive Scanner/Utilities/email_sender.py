@@ -41,13 +41,8 @@ def _send_via_graph(
     if token is None:
         return False
 
-    sender = graph_config.sender_address
-
-    if not sender:
-        sender = email_config.from_address
-
-        if "<" in sender:
-            sender = sender.split("<")[1].rstrip(">")
+    from_name, from_addr = _parse_from_address(email_config.from_address)
+    sender = graph_config.sender_address or from_addr
 
     url = GRAPH_SEND_URL.format(sender=sender)
     logger.debug("Graph API URL: %s", url)
@@ -123,6 +118,16 @@ def _acquire_graph_token(graph_config: GraphApiConfig) -> str | None:
     return None
 
 
+# Parses a from address like "Display Name <email>" into (name, address)
+def _parse_from_address(from_address: str) -> tuple[str, str]:
+    if "<" in from_address and ">" in from_address:
+        name = from_address.split("<")[0].strip()
+        address = from_address.split("<")[1].rstrip(">").strip()
+        return name, address
+
+    return "", from_address.strip()
+
+
 # Sends an email via SMTP with basic authentication
 def _send_via_smtp(
     smtp_config: SmtpConfig,
@@ -137,6 +142,8 @@ def _send_via_smtp(
 
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
+    server = None
+
     try:
         if smtp_config.port == 465:
             server = smtplib.SMTP_SSL(smtp_config.host, smtp_config.port, timeout=30)
@@ -149,7 +156,6 @@ def _send_via_smtp(
 
         server.login(smtp_config.username, smtp_config.password)
         server.sendmail(email_config.from_address, email_config.to_address, msg.as_string())
-        server.quit()
 
         logger.info("Digest email sent to %s via SMTP", email_config.to_address)
         return True
@@ -165,3 +171,11 @@ def _send_via_smtp(
     except OSError as e:
         logger.error("Network error connecting to SMTP server: %s", e)
         return False
+
+    finally:
+        if server is not None:
+            try:
+                server.quit()
+
+            except Exception:
+                pass

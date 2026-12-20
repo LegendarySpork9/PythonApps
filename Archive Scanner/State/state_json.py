@@ -39,8 +39,12 @@ class JsonStateBackend(StateBackend):
 
     # Writes the state file to disk
     def _save_file(self) -> None:
-        with open(self._path, "w", encoding="utf-8") as f:
+        tmp_path = self._path + ".tmp"
+
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(self._state, f, indent=2)
+
+        os.replace(tmp_path, self._path)
 
     # Loads seen work IDs for a key
     def load(self, key: str) -> list[int]:

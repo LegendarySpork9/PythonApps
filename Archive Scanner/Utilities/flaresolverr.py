@@ -2,11 +2,13 @@
 import logging
 from dataclasses import dataclass
 
+import os
+
 import httpx2
 
 logger = logging.getLogger("archive_scanner.flaresolverr")
 
-SESSION_NAME = "ArchiveScanner"
+SESSION_NAME = f"ArchiveScanner_{os.getpid()}"
 
 
 @dataclass
