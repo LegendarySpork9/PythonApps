@@ -28,6 +28,7 @@ class WorkResult:
 
 class SiteAdapter(ABC):
     site_unavailable: bool = False
+    is_experimental: bool = False
     _flaresolverr: FlareSolverrClient | None = None
     _request_delay: int = 6
 

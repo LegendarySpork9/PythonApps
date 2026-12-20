@@ -40,6 +40,22 @@
       "site": "sufficientvelocity",
       "tag": "worm.94",
       "track_from": "2026-11-01T00:00:00Z"
+    },
+    {
+      "site": "wattpad",
+      "tag": "drarry",
+      "track_from": "2026-11-01T00:00:00Z"
+    },
+    {
+      "site": "quotev",
+      "tag": "drarry",
+      "track_from": "2026-11-01T00:00:00Z"
+    },
+    {
+      "site": "ffnet",
+      "tag": "book/Harry-Potter?c1=1&c2=5549",
+      "display_name": "Harry/Draco",
+      "track_from": "2026-11-01T00:00:00Z"
     }
   ],
   "storage": {
@@ -53,5 +69,11 @@
   },
   "flaresolverr": {
     "url": ""
+  },
+  "graph_api": {
+    "tenant_id": "",
+    "client_id": "",
+    "client_secret": "",
+    "sender_address": "toby.hunter@hunter-industries.co.uk"
   }
 }

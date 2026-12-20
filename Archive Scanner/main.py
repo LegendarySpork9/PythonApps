@@ -44,7 +44,7 @@ def main():
         logger.error("No adapters available, exiting")
         sys.exit(1)
 
-    new_works_by_tag, scanned_keys = _poll_relationships(config, state, adapters)
+    new_works_by_tag, scanned_keys, display_names = _poll_relationships(config, state, adapters)
     total_new = sum(len(works) for works in new_works_by_tag.values())
 
     if total_new > 0:
@@ -53,10 +53,10 @@ def main():
         )
 
         subject, html_body = build_digest_email(
-            new_works_by_tag, config.email.subject_prefix
+            new_works_by_tag, config.email.subject_prefix, display_names
         )
 
-        if send_email(config.smtp, config.email, subject, html_body):
+        if send_email(config.smtp, config.email, subject, html_body, config.graph_api):
             _update_state(state, new_works_by_tag, scanned_keys)
 
         else:
@@ -128,7 +128,7 @@ def _init_adapters(
                 "bearer_token": config.fimfiction.bearer_token,
             }
 
-        elif site in ("spacebattles", "sufficientvelocity"):
+        elif site in ("spacebattles", "sufficientvelocity", "wattpad", "quotev", "ffnet"):
             creds = {}
 
         else:
@@ -150,7 +150,13 @@ def _init_adapters(
                 )
 
         except Exception as e:
-            logger.error("Unexpected error authenticating with %s: %s", site, e)
+            if adapter.is_experimental:
+                logger.warning(
+                    "[Experimental] %s adapter failed during authentication: %s", site, e
+                )
+
+            else:
+                logger.error("Unexpected error authenticating with %s: %s", site, e)
 
     return adapters
 
@@ -160,25 +166,27 @@ def _poll_relationships(
     config: AppConfig,
     state: StateBackend,
     adapters: dict[str, SiteAdapter],
-) -> dict[str, list[WorkResult]]:
+) -> tuple[dict[str, list[WorkResult]], list[str], dict[str, str]]:
     new_works_by_tag: dict[str, list[WorkResult]] = {}
+    display_names: dict[str, str] = {}
     scanned_keys: list[str] = []
     first_search = True
 
     for rel in config.relationships:
         site = rel.site.lower()
         adapter = adapters.get(site)
+        log_name = rel.display_name or rel.tag
 
         if adapter is None:
-            logger.debug("Skipping '%s:%s' — no adapter", site, rel.tag)
+            logger.debug("Skipping '%s:%s' — no adapter", site, log_name)
             continue
 
         if adapter.site_unavailable:
-            logger.debug("Skipping '%s:%s' - site unavailable", site, rel.tag)
+            logger.debug("Skipping '%s:%s' - site unavailable", site, log_name)
             continue
 
         if hasattr(adapter, "is_rate_limited") and adapter.is_rate_limited:
-            logger.warning("Skipping '%s:%s' - adapter is rate-limited", site, rel.tag)
+            logger.warning("Skipping '%s:%s' - adapter is rate-limited", site, log_name)
             continue
 
         if not first_search:
@@ -188,21 +196,35 @@ def _poll_relationships(
         state_key = f"{site}:{rel.tag}"
         seen_ids = set(state.load(state_key))
 
+        if rel.display_name:
+            display_names[state_key] = rel.display_name
+
         last_scan = state.get_last_scan(state_key)
         cutoff = max(rel.track_from, last_scan) if last_scan else rel.track_from
 
-        logger.info("Searching %s for '%s'", site, rel.tag)
+        logger.info("Searching %s for '%s'", site, log_name)
 
-        results = adapter.search(
-            rel.tag,
-            config.search.max_pages,
-            config.search.delay_between_requests_seconds,
-            cutoff,
-            config.search.language,
-        )
+        try:
+            results = adapter.search(
+                rel.tag,
+                config.search.max_pages,
+                config.search.delay_between_requests_seconds,
+                cutoff,
+                config.search.language,
+            )
+
+        except Exception as e:
+            if adapter.is_experimental:
+                logger.warning(
+                    "[Experimental] %s search failed for '%s': %s", site, log_name, e
+                )
+                scanned_keys.append(state_key)
+                continue
+
+            raise
 
         if not results:
-            logger.info("No results for '%s'", rel.tag)
+            logger.info("No results for '%s'", log_name)
             scanned_keys.append(state_key)
             continue
 
@@ -210,7 +232,7 @@ def _poll_relationships(
 
         if not unseen:
             logger.info(
-                "All %d result(s) for '%s' already seen", len(results), rel.tag
+                "All %d result(s) for '%s' already seen", len(results), log_name
             )
             scanned_keys.append(state_key)
             continue
@@ -229,16 +251,16 @@ def _poll_relationships(
             state.add_works(state_key, silent_mark)
             logger.info(
                 "Silently marked %d old work(s) as seen for '%s'",
-                len(silent_mark), rel.tag,
+                len(silent_mark), log_name,
             )
 
         if new_works:
             new_works_by_tag[state_key] = new_works
-            logger.info("Found %d new work(s) for '%s'", len(new_works), rel.tag)
+            logger.info("Found %d new work(s) for '%s'", len(new_works), log_name)
 
         scanned_keys.append(state_key)
 
-    return new_works_by_tag, scanned_keys
+    return new_works_by_tag, scanned_keys, display_names
 
 
 # Saves new work IDs and updates last scan timestamps

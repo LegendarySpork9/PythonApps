@@ -55,7 +55,9 @@ $summary_block
 
 # Builds the HTML digest email from new works grouped by tag
 def build_digest_email(
-    new_works_by_tag: dict[str, list[WorkResult]], subject_prefix: str
+    new_works_by_tag: dict[str, list[WorkResult]],
+    subject_prefix: str,
+    display_names: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     total_count = sum(len(works) for works in new_works_by_tag.values())
     timestamp = datetime.now().strftime("%d %b %Y, %H:%M")
@@ -63,7 +65,8 @@ def build_digest_email(
     sections_html = ""
 
     for state_key, works in new_works_by_tag.items():
-        sections_html += _build_section(state_key, works)
+        display_name = (display_names or {}).get(state_key)
+        sections_html += _build_section(state_key, works, display_name)
 
     body = EMAIL_TEMPLATE.substitute(
         total_count=total_count,
@@ -87,14 +90,21 @@ def _format_tag_display(state_key: str) -> str:
 
 
 # Builds a single tag section
-def _build_section(state_key: str, works: list[WorkResult]) -> str:
+def _build_section(state_key: str, works: list[WorkResult], display_name: str | None = None) -> str:
     works_html = ""
 
     for work in works:
         works_html += _build_work_card(work)
 
+    if display_name:
+        site = state_key.split(":", 1)[0].upper() if ":" in state_key else ""
+        tag_display = f"{display_name} ({site})" if site else display_name
+
+    else:
+        tag_display = _format_tag_display(state_key)
+
     return SECTION_TEMPLATE.substitute(
-        tag_display=html.escape(_format_tag_display(state_key)),
+        tag_display=html.escape(tag_display),
         count=len(works),
         works=works_html,
     )
