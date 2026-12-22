@@ -37,8 +37,6 @@ LANGUAGE_MAP = {
 
 
 class FFNetAdapter(SiteAdapter):
-    is_experimental = True
-
     def __init__(self):
         self._rate_limited: bool = False
 
