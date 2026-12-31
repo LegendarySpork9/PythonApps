@@ -4,5 +4,4 @@ httpx2
 beautifulsoup4
 msal
 curl_cffi
-hvac
-keyring
+hunter-vault @ git+https://github.com/LegendarySpork9/VaultLibraries.git#subdirectory=hunter-vault-python
