@@ -89,11 +89,13 @@ def _apply_vault_secrets(config: AppConfig) -> None:
     if not vault.address:
         return
 
-    from Utilities.vault_client import get_secrets
+    from hunter_vault import get_secrets
 
     logger.info("Vault configured at %s, loading secrets", vault.address)
 
-    ao3_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/ao3", vault.ca_cert)
+    vault_cfg = {"vault": {"address": vault.address, "role_id": vault.role_id, "ca_cert": vault.ca_cert}}
+
+    ao3_secrets = get_secrets(vault_cfg, "archive-scanner/ao3")
 
     if ao3_secrets:
         config.ao3.username = ao3_secrets.get("username", config.ao3.username)
@@ -103,7 +105,7 @@ def _apply_vault_secrets(config: AppConfig) -> None:
     else:
         logger.warning("AO3 secrets not available from Vault, using config file values")
 
-    smtp_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/smtp", vault.ca_cert)
+    smtp_secrets = get_secrets(vault_cfg, "archive-scanner/smtp")
 
     if smtp_secrets:
         config.smtp.host = smtp_secrets.get("host", config.smtp.host)
@@ -122,7 +124,7 @@ def _apply_vault_secrets(config: AppConfig) -> None:
     else:
         logger.warning("SMTP secrets not available from Vault, using config file values")
 
-    fim_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/fimfiction", vault.ca_cert)
+    fim_secrets = get_secrets(vault_cfg, "archive-scanner/fimfiction")
 
     if fim_secrets:
         config.fimfiction.client_id = fim_secrets.get("client_id", config.fimfiction.client_id)
@@ -133,7 +135,7 @@ def _apply_vault_secrets(config: AppConfig) -> None:
     else:
         logger.warning("Fimfiction secrets not available from Vault, using config file values")
 
-    graph_secrets = get_secrets(vault.address, vault.role_id, "archive-scanner/graph_api", vault.ca_cert)
+    graph_secrets = get_secrets(vault_cfg, "archive-scanner/graph_api")
 
     if graph_secrets:
         config.graph_api.tenant_id = graph_secrets.get("tenant_id", config.graph_api.tenant_id)
