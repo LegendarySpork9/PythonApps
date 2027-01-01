@@ -80,10 +80,10 @@ class VaultConfig:
 
 @dataclass
 class AppConfig:
-    ao3: AO3Config
     relationships: list[Relationship]
     smtp: SmtpConfig
     email: EmailConfig
+    ao3: AO3Config | None = None
     storage: StorageConfig = field(default_factory=StorageConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     flaresolverr: FlareSolverrConfig = field(default_factory=FlareSolverrConfig)
@@ -106,7 +106,7 @@ def load_config(config_path: str) -> AppConfig | None:
         logger.error("config.json contains invalid JSON: %s", e)
         return None
 
-    required_sections = ["ao3", "relationships", "smtp", "email"]
+    required_sections = ["relationships", "smtp", "email"]
     missing = [s for s in required_sections if s not in raw]
 
     if missing:
@@ -114,10 +114,23 @@ def load_config(config_path: str) -> AppConfig | None:
             logger.error("config.json missing required section: '%s'", section)
         return None
 
-    ao3 = _parse_ao3(raw["ao3"])
+    ao3_raw = raw.get("ao3")
 
-    if ao3 is None:
-        return None
+    if ao3_raw:
+        ao3 = _parse_ao3(ao3_raw)
+
+        if ao3 is None:
+            logger.warning(
+                "ao3 section present but invalid — continuing without AO3 credentials, "
+                "restricted works will not be accessible"
+            )
+
+    else:
+        ao3 = None
+        logger.info(
+            "ao3 section not present in config — AO3 will run in unauthenticated mode, "
+            "restricted works will not be accessible"
+        )
 
     relationships = _parse_relationships(raw["relationships"])
 

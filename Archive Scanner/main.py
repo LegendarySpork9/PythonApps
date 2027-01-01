@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 
 from Utilities.logging_setup import setup_logging
-from Utilities.config import load_config, AppConfig
+from Utilities.config import load_config, AppConfig, AO3Config
 from Utilities.flaresolverr import FlareSolverrClient
 from Utilities.email_builder import build_digest_email
 from Utilities.email_sender import send_email
@@ -98,12 +98,31 @@ def _apply_vault_secrets(config: AppConfig) -> None:
     ao3_secrets = get_secrets(vault_cfg, "archive-scanner/ao3")
 
     if ao3_secrets:
-        config.ao3.username = ao3_secrets.get("username", config.ao3.username)
-        config.ao3.password = ao3_secrets.get("password", config.ao3.password)
-        logger.info("AO3 credentials loaded from Vault")
+        if config.ao3 is not None:
+            config.ao3.username = ao3_secrets.get("username", config.ao3.username)
+            config.ao3.password = ao3_secrets.get("password", config.ao3.password)
+            logger.info("AO3 credentials loaded from Vault")
+
+        else:
+            username = ao3_secrets.get("username", "")
+            password = ao3_secrets.get("password", "")
+
+            if username and password:
+                config.ao3 = AO3Config(username=username, password=password)
+                logger.info("AO3 credentials loaded from Vault")
+
+            else:
+                logger.warning("Vault ao3 secrets incomplete — running without AO3 credentials")
 
     else:
-        logger.warning("AO3 secrets not available from Vault, using config file values")
+        if config.ao3 is not None:
+            logger.warning("AO3 secrets not available from Vault, using config file values")
+
+        else:
+            logger.warning(
+                "AO3 credentials not available from config or Vault — "
+                "authenticated AO3 operations will be skipped"
+            )
 
     smtp_secrets = get_secrets(vault_cfg, "archive-scanner/smtp")
 
@@ -186,7 +205,12 @@ def _init_adapters(
         adapter.set_request_delay(config.search.delay_between_requests_seconds)
 
         if site == "ao3":
-            creds = {"username": config.ao3.username, "password": config.ao3.password}
+            if config.ao3 is not None:
+                creds = {"username": config.ao3.username, "password": config.ao3.password}
+
+            else:
+                logger.warning("AO3 credentials not available — running in unauthenticated mode")
+                creds = {}
 
         elif site == "fimfiction":
             creds = {
@@ -285,10 +309,13 @@ def _poll_relationships(
                 logger.warning(
                     "[Experimental] %s search failed for '%s': %s", site, log_name, e
                 )
-                scanned_keys.append(state_key)
                 continue
 
             raise
+
+        if results is None:
+            logger.warning("Search failed for '%s', will retry next run", log_name)
+            continue
 
         if not results:
             logger.info("No results for '%s'", log_name)

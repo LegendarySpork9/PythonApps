@@ -39,9 +39,9 @@ class WattpadAdapter(SiteAdapter):
         return True
 
     # Searches Wattpad for stories matching a tag
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult] | None:
         if self._rate_limited or self.site_unavailable:
-            return []
+            return None
 
         results: list[WorkResult] = []
 
@@ -52,6 +52,9 @@ class WattpadAdapter(SiteAdapter):
             page_results = self._fetch_page(tag, page_num * PAGE_SIZE, language)
 
             if page_results is None:
+                if not results:
+                    return None
+
                 break
 
             if not page_results:

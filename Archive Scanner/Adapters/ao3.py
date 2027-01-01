@@ -22,6 +22,7 @@ MAX_RETRY_AFTER = 300
 class AO3Adapter(SiteAdapter):
     def __init__(self):
         self._client: ao3.AO3Client | None = None
+        self._authenticated: bool = False
         self._rate_limited: bool = False
         self._waiting_room: bool = False
 
@@ -41,9 +42,9 @@ class AO3Adapter(SiteAdapter):
         return self._auth_direct(config)
 
     # Searches AO3 for works matching a tag
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult] | None:
         if self._rate_limited or self.site_unavailable:
-            return []
+            return None
 
         date_from = cutoff.strftime("%Y-%m-%d") if cutoff else None
         results: list[WorkResult] = []
@@ -55,6 +56,9 @@ class AO3Adapter(SiteAdapter):
             page_data = self._fetch_page(tag, page_num, date_from, language)
 
             if page_data is None:
+                if not results:
+                    return None
+
                 break
 
             logger.debug(
@@ -79,6 +83,16 @@ class AO3Adapter(SiteAdapter):
 
             if page_num >= page_data.page_count:
                 break
+
+        if not self._authenticated:
+            restricted_count = sum(1 for r in results if r.is_restricted)
+
+            if restricted_count:
+                results = [r for r in results if not r.is_restricted]
+                logger.warning(
+                    "%d restricted work(s) not accessible — AO3 credentials are not configured",
+                    restricted_count,
+                )
 
         logger.debug("Search complete: %d results", len(results))
         return results
@@ -110,7 +124,13 @@ class AO3Adapter(SiteAdapter):
 
     # Authenticates via FlareSolverr (Cloudflare bypass)
     def _auth_via_flaresolverr(self, config: dict) -> bool:
-        logger.info("Authenticating with AO3 via FlareSolverr")
+        has_creds = bool(config.get("username")) and bool(config.get("password"))
+
+        if has_creds:
+            logger.info("Authenticating with AO3 via FlareSolverr")
+
+        else:
+            logger.info("Running AO3 in unauthenticated mode via FlareSolverr — restricted works will not be accessible")
 
         try:
             self._flaresolverr.create_session()
@@ -118,6 +138,9 @@ class AO3Adapter(SiteAdapter):
         except Exception as e:
             logger.error("FlareSolverr session creation failed: %s", e)
             return False
+
+        if not has_creds:
+            return True
 
         result = self._flaresolverr.fetch(f"{AO3_BASE}/users/login")
 
@@ -152,6 +175,7 @@ class AO3Adapter(SiteAdapter):
 
         self._flaresolverr.fetch(f"{AO3_BASE}/", cookies=auth_cookies)
 
+        self._authenticated = True
         logger.info("AO3 authentication via FlareSolverr successful")
         return True
 
@@ -159,9 +183,14 @@ class AO3Adapter(SiteAdapter):
     def _auth_direct(self, config: dict) -> bool:
         self._client = ao3.AO3Client()
 
+        if not config.get("username") or not config.get("password"):
+            logger.info("Running AO3 in unauthenticated mode — restricted works will not be accessible")
+            return True
+
         for attempt in range(2):
             try:
                 self._client.login(config["username"], config["password"])
+                self._authenticated = True
                 return True
 
             except ao3.AO3AuthenticationError as e:

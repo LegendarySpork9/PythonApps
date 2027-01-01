@@ -96,9 +96,9 @@ class FFNetAdapter(SiteAdapter):
         return True
 
     # Searches FFNet for stories matching a character pair
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult] | None:
         if self._rate_limited or self.site_unavailable:
-            return []
+            return None
 
         results: list[WorkResult] = []
 
@@ -109,6 +109,9 @@ class FFNetAdapter(SiteAdapter):
             page_results = self._fetch_listing_page(tag, page_num, language)
 
             if page_results is None:
+                if not results:
+                    return None
+
                 break
 
             if not page_results:
