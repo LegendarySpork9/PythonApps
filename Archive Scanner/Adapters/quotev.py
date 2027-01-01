@@ -66,9 +66,9 @@ class QuotevAdapter(SiteAdapter):
         return True
 
     # Searches Quotev for stories matching a tag
-    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult]:
+    def search(self, tag: str, max_pages: int, delay: int, cutoff: datetime | None = None, language: str = "") -> list[WorkResult] | None:
         if self._rate_limited or self.site_unavailable:
-            return []
+            return None
 
         if language:
             logger.debug(
@@ -85,6 +85,9 @@ class QuotevAdapter(SiteAdapter):
             page_results = self._fetch_search_page(tag, page_num)
 
             if page_results is None:
+                if not results:
+                    return None
+
                 break
 
             if not page_results:
